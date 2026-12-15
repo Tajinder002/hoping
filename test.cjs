@@ -1,0 +1,26 @@
+const assert=require('node:assert/strict')
+const db=new (require('node:sqlite').DatabaseSync)(':memory:')
+const routes={},res={set(){return this},send(s){this.html=s},sendStatus(n){this.code=n},json(data){this.job=data}}
+require('./standalone.cjs')({get(){},post(p,...args){routes[p]=args.pop()}},db)
+const change=body=>routes['/admin/standalone']({body,session:{csrf:'test'}},res)
+change({name:'kvm-1'})
+const key=res.html.match(/<code>(.*?)<\/code>/)[1]
+function report(result){
+  db.exec('UPDATE standalone_hosts SET seen=0')
+  routes['/standalone/report']({get:()=> 'Bearer '+key,body:{cpu:1,ram:20,disk:40,uptime:500,lxd:true,result}},res)
+}
+report()
+assert.equal(res.code,204)
+change({host:1,label:'-invalid'})
+assert.equal(res.code,400)
+change({host:1,label:'test'})
+new Function(res.html.split('<script>')[1].split('</script>')[0])
+assert.match(res.html,/queued/)
+report()
+assert.deepEqual(res.job,{id:1,label:'test'})
+report({id:1,state:'created'})
+assert.equal(db.prepare('select state from standalone_jobs').get().state,'created')
+change({remove:1})
+report()
+assert.equal(res.code,401)
+console.log('Panel checks passed')
